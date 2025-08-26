@@ -1,6 +1,6 @@
 use std::io;
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{PathBuf, MAIN_SEPARATOR};
 use mktemp::Temp;
 
 pub fn stdin_to_file() -> Result<Temp, io::Error> {
@@ -24,4 +24,31 @@ pub fn open_file(path: &Option<PathBuf>) -> Result<(File, PathBuf), io::Error> {
             Ok((file, path))
         }
     }
+}
+
+pub fn sanitize_path(path: &PathBuf) -> PathBuf {
+    let invalid_chars: &[char] = &[
+        '\0', // null byte - all OS
+        '/', '\\', // separator issues
+        ':', '*', '?', '"', '<', '>', '|', // Windows
+    ];
+
+    let mut sanitized = String::new();
+
+    for component in path.components() {
+        let part = component.as_os_str().to_string_lossy();
+        let clean: String = part
+            .chars()
+            .filter(|c| !invalid_chars.contains(c) && !c.is_control())
+            .collect();
+
+        if !clean.is_empty() {
+            if !sanitized.is_empty() {
+                sanitized.push(MAIN_SEPARATOR);
+            }
+            sanitized.push_str(&clean);
+        }
+    }
+
+    PathBuf::from(sanitized)
 }
