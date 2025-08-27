@@ -122,10 +122,10 @@ pub async fn download_regular(
             let file_name = file.name.clone().ok_or(Error::MissingFileName)?;
             let root_path = config.canonical_destination_root()?;
             let abs_file_path = root_path.join(&file_name);
-            let sanitized_path = sanitize_path(&abs_file_path);
+            let sanitized_file_path = sanitize_path(&abs_file_path, true);
 
             println!("Downloading {}", file_name);
-            save_body_to_file(body, &sanitized_path, file.md5_checksum.clone()).await?;
+            save_body_to_file(body, &sanitized_file_path, file.md5_checksum.clone()).await?;
             println!("Successfully downloaded {}", file_name);
         }
     }
@@ -156,17 +156,18 @@ pub async fn download_directory(
     for folder in &tree.folders() {
         let folder_path = folder.relative_path();
         let abs_folder_path = root_path.join(&folder_path);
+        let sanitized_folder_path = sanitize_path(&abs_folder_path, true);
 
-        println!("Creating directory {}", folder_path.display());
-        fs::create_dir_all(&abs_folder_path)
-            .map_err(|err| Error::CreateDirectory(abs_folder_path, err))?;
+        println!("Creating directory {}", sanitized_folder_path.display());
+        fs::create_dir_all(&sanitized_folder_path)
+            .map_err(|err| Error::CreateDirectory(sanitized_folder_path, err))?;
 
         for file in folder.files() {
             let file_path = file.relative_path();
             let abs_file_path = root_path.join(&file_path);
-            let sanitized_path = sanitize_path(&abs_file_path);
+            let sanitized_file_path = sanitize_path(&abs_file_path, true);
 
-            if local_file_is_identical(&sanitized_path, &file) {
+            if local_file_is_identical(&sanitized_file_path, &file) {
                 continue;
             }
 
@@ -175,7 +176,7 @@ pub async fn download_directory(
                 .map_err(Error::DownloadFile)?;
 
             println!("Downloading file '{}'", file_path.display());
-            save_body_to_file(body, &sanitized_path, file.md5.clone()).await?;
+            save_body_to_file(body, &sanitized_file_path, file.md5.clone()).await?;
         }
     }
 

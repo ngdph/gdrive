@@ -26,28 +26,59 @@ pub fn open_file(path: &Option<PathBuf>) -> Result<(File, PathBuf), io::Error> {
     }
 }
 
-pub fn sanitize_path(path: &PathBuf) -> PathBuf {
-    let invalid_chars: &[char] = &[
-        '\0', // null byte - all OS
-        '/', '\\', // separator issues
-        ':', '*', '?', '"', '<', '>', '|', // Windows
-    ];
+#[cfg(target_os = "windows")]
+const INVALID_CHARS: &[char] = &['\0', '/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+#[cfg(not(target_os = "windows"))]
+const INVALID_CHARS: &[char] = &['\0'];
+
+pub fn sanitize_path(path: &PathBuf, is_absolute: bool) -> PathBuf {
+    let s = path.to_string_lossy();
+
+    #[cfg(target_os = "windows")]
+    let (prefix, rest) = if s.starts_with(r"\\?\") {
+        (Some(String::from(r"\\?\")), &s[4..])
+    } else {
+        (None, s.as_ref())
+    };
+
+    #[cfg(not(target_os = "windows"))]
+    let (prefix, rest) = (None, s.as_ref());
+
+    // Chia path ra các thành phần (bằng cả '/' và '\')
+    let parts: Vec<&str> = rest.split(|c| c == '/' || c == '\\').collect();
 
     let mut sanitized = String::new();
+    if let Some(p) = prefix {
+        sanitized.push_str(&p);
+    }
 
-    for component in path.components() {
-        let part = component.as_os_str().to_string_lossy();
+    let mut first = true;
+    for part in parts {
+        if part.is_empty() {
+            continue;
+        }
+
+        #[cfg(target_os = "windows")]
+        let clean = if is_absolute && first && part.len() == 2 && part.chars().nth(1) == Some(':') {
+            part.to_string() // giữ nguyên drive letter "D:"
+        } else {
+            part.chars()
+                .map(|c| if INVALID_CHARS.contains(&c) || c.is_control() { '_' } else { c })
+                .collect::<String>()
+        };
+
+        #[cfg(not(target_os = "windows"))]
         let clean: String = part
             .chars()
-            .filter(|c| !invalid_chars.contains(c) && !c.is_control())
+            .map(|c| if INVALID_CHARS.contains(&c) || c.is_control() { '_' } else { c })
             .collect();
 
-        if !clean.is_empty() {
-            if !sanitized.is_empty() {
-                sanitized.push(MAIN_SEPARATOR);
-            }
-            sanitized.push_str(&clean);
+        if !sanitized.is_empty() && !sanitized.ends_with('\\') && !sanitized.ends_with('/') {
+            sanitized.push(std::path::MAIN_SEPARATOR);
         }
+        sanitized.push_str(&clean);
+
+        first = false;
     }
 
     PathBuf::from(sanitized)
